@@ -1,0 +1,1050 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <title>WALKIE TALKIE minigle</title>
+    <meta name="theme-color" content="#0f172a">
+    <link rel="manifest" href="manifest.json" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- REACT -->
+    <script crossorigin src="https://unpkg.com/react@18.2.0/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18.2.0/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone@7.23.6/babel.min.js"></script>
+    
+    <!-- CONEXIÓN INTERNET (PeerJS) -->
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    
+    <!-- QR UTILS -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+
+    <style>
+      :root { 
+          --bg-color: #0f172a; 
+          --panel-color: #1e293b; 
+          --accent-color: #10b981; 
+          --text-color: #ffffff;
+          --accent-text-color: #ffffff; /* Calculado dinámicamente */
+      }
+      
+      /* FIX MOBILE VIEWPORT & PWA WHITE SPACE - NUCLEAR OPTION */
+      * {
+          box-sizing: border-box; /* Asegura que el padding no rompa el ancho del 100% */
+      }
+
+      html {
+          background-color: #0f172a !important; /* Forzar fondo oscuro */
+          height: 100%;
+          width: 100%;
+          overflow: hidden;
+      }
+
+      body { 
+          background-color: #0f172a !important;
+          height: 100%; 
+          width: 100%; 
+          margin: 0; 
+          padding: 0; 
+          position: fixed; /* CRÍTICO: Bloquea el scroll del body completamente en iOS/Android */
+          overflow: hidden;
+          overscroll-behavior: none;
+          font-family: system-ui, -apple-system, sans-serif; 
+          -webkit-tap-highlight-color: transparent; 
+          user-select: none; 
+      }
+
+      #root { 
+          position: fixed;
+          top: 0; left: 0; 
+          width: 100%; /* Safer than 100vw inside fixed container */
+          height: 100dvh; /* Altura dinámica exacta */
+          display: flex; 
+          flex-direction: column; 
+          background-color: var(--bg-color);
+          z-index: 1;
+          overflow: hidden;
+          
+          /* SOPORTE PARA NOTCH Y BARRA DE INICIO (iPhone X y nuevos) */
+          padding-top: env(safe-area-inset-top);
+          padding-bottom: env(safe-area-inset-bottom);
+          padding-left: env(safe-area-inset-left);
+          padding-right: env(safe-area-inset-right);
+      }
+      
+      .btn-press { transition: transform 0.1s; }
+      .btn-press:active { transform: scale(0.95); }
+      
+      .theme-bg { background-color: var(--bg-color); transition: background-color 0.5s ease; }
+      .theme-panel { background-color: var(--panel-color); transition: background-color 0.5s ease; }
+      .theme-text { color: var(--text-color); }
+      .theme-accent { color: var(--accent-color); }
+      .theme-accent-bg { background-color: var(--accent-color); }
+      .theme-accent-text { color: var(--accent-text-color); }
+      .theme-border { border-color: var(--panel-color); }
+
+      /* Animaciones */
+      @keyframes pulse-ring { 0% { transform: scale(0.8); opacity: 0.5; } 100% { transform: scale(1.3); opacity: 0; } }
+      .ring-anim { animation: pulse-ring 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+      
+      .scan-line { width: 100%; height: 4px; background: var(--accent-color); box-shadow: 0 0 15px var(--accent-color); animation: scan 2s linear infinite; position: absolute; }
+      @keyframes scan { 0% { top: 0%; opacity: 0; } 10% { opacity: 1; } 90% { opacity: 1; } 100% { top: 100%; opacity: 0; } }
+      
+      input[type="color"] {
+        -webkit-appearance: none;
+        border: none;
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        overflow: hidden;
+        padding: 0;
+        cursor: pointer;
+      }
+      input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+      input[type="color"]::-webkit-color-swatch { border: none; border-radius: 50%; }
+      
+      .user-badge { animation: slideIn 0.3s ease-out; }
+      @keyframes slideIn { from { transform: translateY(-10px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    </style>
+<link rel="stylesheet" href="/index.css">
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel" data-presets="env,react">
+        // --- PRESETS DE TEMAS ---
+        const THEMES = {
+            default: { name: 'Original', bg: '#0f172a', panel: '#1e293b', accent: '#10b981', text: '#ffffff' },
+            
+            // Militares / Tácticos
+            desert: { name: 'Desierto', bg: '#1c1917', panel: '#292524', accent: '#f59e0b', text: '#e7e5e4' },
+            navy: { name: 'Navy Ops', bg: '#020617', panel: '#0f172a', accent: '#38bdf8', text: '#f0f9ff' },
+            jungle: { name: 'Jungla', bg: '#022c22', panel: '#064e3b', accent: '#4ade80', text: '#ecfccb' },
+            crimson: { name: 'Alerta Roja', bg: '#2b0505', panel: '#450a0a', accent: '#ef4444', text: '#fee2e2' },
+
+            // Superhéroes (Contraste corregido dinámicamente)
+            spidey: { name: 'Arácnido', bg: '#172554', panel: '#991b1b', accent: '#fafafa', text: '#ffffff' }, 
+            bat: { name: 'Caballero', bg: '#000000', panel: '#1f2937', accent: '#fbbf24', text: '#9ca3af' }, 
+            iron: { name: 'Iron Tech', bg: '#450a0a', panel: '#7c2d12', accent: '#fcd34d', text: '#fff7ed' }, 
+            panther: { name: 'Vibranium', bg: '#171717', panel: '#262626', accent: '#a855f7', text: '#e5e5e5' }, 
+            gamma: { name: 'Gamma', bg: '#1b1126', panel: '#2e1d40', accent: '#84cc16', text: '#f0fdf4' }, 
+
+            // Estilos Modernos / Pastel
+            cyber: { name: 'Cyberpunk', bg: '#09090b', panel: '#18181b', accent: '#d946ef', text: '#fafafa' },
+            pastel: { name: 'Sueño', bg: '#232136', panel: '#2a273f', accent: '#c4a7e7', text: '#e0def4' },
+            mint: { name: 'Menta', bg: '#042f2e', panel: '#115e59', accent: '#99f6e4', text: '#ccfbf1' },
+            polar: { name: 'Polar', bg: '#f0f9ff', panel: '#ffffff', accent: '#0ea5e9', text: '#0c4a6e' },
+        };
+
+        // --- 1. UTILIDADES Y SAFE MODE ---
+        
+        const safeJsonParse = (str, fallback) => {
+            try {
+                const item = str ? JSON.parse(str) : fallback;
+                return item || fallback;
+            } catch (e) {
+                console.warn("Error parsing JSON, using fallback", e);
+                return fallback;
+            }
+        };
+
+        // Calcula si el texto sobre un color debe ser negro o blanco
+        const getContrastColor = (hex) => {
+            if(!hex || typeof hex !== 'string') return '#ffffff';
+            try {
+                // Normalizar hex
+                const c = hex.startsWith('#') ? hex.substring(1) : hex;
+                if (c.length !== 6) return '#ffffff';
+                const rgb = parseInt(c, 16);   
+                const r = (rgb >> 16) & 0xff;  
+                const g = (rgb >>  8) & 0xff;  
+                const b = (rgb >>  0) & 0xff; 
+                // Fórmula de luminancia (YIQ)
+                const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b; 
+                return luma < 128 ? '#ffffff' : '#000000';
+            } catch (e) {
+                return '#ffffff';
+            }
+        };
+
+        class ErrorBoundary extends React.Component {
+            constructor(props) { super(props); this.state = { hasError: false }; }
+            static getDerivedStateFromError(error) { return { hasError: true }; }
+            componentDidCatch(error, errorInfo) { console.error("Uncaught error:", error, errorInfo); }
+            render() {
+                if (this.state.hasError) {
+                    return (
+                        <div className="flex flex-col items-center justify-center h-full p-6 text-center" style={{background: '#111', color: '#fff'}}>
+                            <h1 className="text-2xl font-bold mb-4 text-red-500">Algo salió mal</h1>
+                            <p className="mb-6 opacity-70">La aplicación ha encontrado un error inesperado.</p>
+                            <button onClick={() => { localStorage.clear(); window.location.reload(); }} className="px-6 py-3 bg-red-600 rounded-full font-bold">
+                                Reiniciar App (Borrar Datos)
+                            </button>
+                        </div>
+                    );
+                }
+                return this.props.children;
+            }
+        }
+
+        const Icon = ({ name, size = 24, className = "" }) => {
+            const icons = {
+                'mic': (
+                    <>
+                        <path fill="currentColor" d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.66 9 5v6c0 1.66 1.34 3 3 3z"/>
+                        <path fill="currentColor" d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/>
+                    </>
+                ),
+                'mic-off': (
+                    <>
+                        <path fill="currentColor" d="M19 11h-1.7c0 .74-.16 1.43-.43 2.05l1.23 1.23c.56-.98.9-2.09.9-3.28zm-4.02 5.01L7.35 8.38L5.41 6.44L4.27 5.3L2.1 3.13l1.41-1.42l2.72 2.72L12 14c1.66 0 3-1.34 3-3V5c0-.36-.08-.69-.19-1h1.68c.11.31.19.64.19 1v3.17l3.88 3.88c-.3.53-.66 1.02-1.08 1.46zM12 19c-2.33 0-4.32-1.35-5.28-3.3l1.63-1.63c.27.56.63 1.06 1.06 1.49c.64.64 1.5 1.04 2.59 1.04V19z"/>
+                    </>
+                ),
+                'settings': <path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/>,
+                'wifi': <path fill="currentColor" d="M12.01 21.49L23.64 7c-.45-.34-4.93-4-11.64-4C5.28 3 .81 6.66.36 7l11.63 14.49.01.01.01-.01z"/>,
+                'x': <path fill="currentColor" d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>,
+                'arrow-right': <path fill="currentColor" d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/>,
+                'users': <path fill="currentColor" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/>,
+                'trash': <path fill="currentColor" d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>,
+                'scan': <path fill="currentColor" d="M5 5h4V3H5c-1.1 0-2 .9-2 2v4h2V5zm14-2h-4v2h4v4h2V5c0-1.1-.9-2-2-2zm0 16h-4v2h4c1.1 0 2-.9 2-2v-4h-2v4zM5 19h4v2H5c-1.1 0-2-.9-2-2v-4H3v4z"/>,
+                'radio-real': (
+                     <g>
+                        <path fill="currentColor" d="M7 2h2v4h-2zM17 2h-1v4h1z"/>
+                        <path fill="currentColor" fillOpacity="0.8" d="M16 6H8C6.9 6 6 6.9 6 8v12c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-4 13c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm0-9c-2.21 0-4-1.79-4-4h8c0 2.21-1.79 4-4 4z"/>
+                        <circle cx="12" cy="16" r="1.5" fill="currentColor" />
+                    </g>
+                ),
+                'tag': <path fill="currentColor" d="M20 12l-1.41-1.41L13 16.17V4h-2v12.17l-5.58-5.59L4 12l8 8 8-8z"/>
+            };
+            return <svg viewBox="0 0 24 24" width={size} height={size} className={className}>{icons[name] || null}</svg>;
+        };
+
+        // Singleton AudioContext
+        let audioCtx;
+        try {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (Ctx) audioCtx = new Ctx();
+        } catch (e) { console.warn("AudioContext init failed", e); }
+        
+        const Sound = {
+            play: (type) => {
+                if (!audioCtx) return;
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                try {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.connect(gain); gain.connect(audioCtx.destination);
+                    const t = audioCtx.currentTime;
+                    
+                    if (type === 'talk') {
+                        osc.frequency.setValueAtTime(600, t);
+                        osc.frequency.exponentialRampToValueAtTime(1000, t + 0.1);
+                        gain.gain.setValueAtTime(0, t);
+                        gain.gain.linearRampToValueAtTime(0.3, t + 0.05);
+                        gain.gain.linearRampToValueAtTime(0, t + 0.2);
+                        osc.start(t); osc.stop(t+0.2);
+                    } else if (type === 'end') {
+                        osc.frequency.setValueAtTime(1200, t);
+                        osc.frequency.linearRampToValueAtTime(800, t + 0.1);
+                        gain.gain.setValueAtTime(0.2, t);
+                        gain.gain.exponentialRampToValueAtTime(0.01, t + 0.15);
+                        osc.start(t); osc.stop(t+0.15);
+                    }
+                } catch(e) { console.warn("Sound play error", e); }
+            }
+        };
+
+        // --- 3. COMPONENTES PRINCIPALES ---
+        
+        const QRCodeView = ({ value }) => {
+            const canvasRef = React.useRef(null);
+            React.useEffect(() => {
+                if (canvasRef.current && window.QRious) {
+                    new QRious({
+                        element: canvasRef.current,
+                        value: value,
+                        size: 200,
+                        background: 'white',
+                        foreground: 'black'
+                    });
+                }
+            }, [value]);
+            return <canvas ref={canvasRef} className="rounded-lg" />;
+        };
+
+        const Scanner = ({ onScan }) => {
+            const videoRef = React.useRef(null);
+            const canvasRef = React.useRef(null);
+            const [error, setError] = React.useState('');
+            const streamRef = React.useRef(null); // Ref para limpiar correctamente
+
+            React.useEffect(() => {
+                let animationFrameId;
+                let mounted = true;
+
+                const startScan = async () => {
+                    try {
+                        if(!mounted) return;
+                        
+                        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+                        
+                        // Si se desmontó durante la espera del permiso
+                        if (!mounted) {
+                            stream.getTracks().forEach(t => t.stop());
+                            return;
+                        }
+
+                        streamRef.current = stream; // Guardar referencia
+                        
+                        if (videoRef.current) {
+                            videoRef.current.srcObject = stream;
+                            videoRef.current.setAttribute("playsinline", true);
+                            videoRef.current.play().catch(e => console.error("Video play error", e));
+                            requestAnimationFrame(tick);
+                        }
+                    } catch (err) {
+                        if(mounted) setError("No se pudo acceder a la cámara");
+                    }
+                };
+
+                const tick = () => {
+                    if (videoRef.current && videoRef.current.readyState === videoRef.current.HAVE_ENOUGH_DATA) {
+                        const canvas = canvasRef.current;
+                        const video = videoRef.current;
+                        if(canvas) {
+                            canvas.height = video.videoHeight;
+                            canvas.width = video.videoWidth;
+                            const ctx = canvas.getContext("2d");
+                            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                            const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                            
+                            if(window.jsQR) {
+                                const code = jsQR(imageData.data, imageData.width, imageData.height, { inversionAttempts: "dontInvert" });
+                                if (code) {
+                                    // Validar si es un código de 6 dígitos
+                                    const val = code.data.replace(/\D/g,'');
+                                    if(val.length === 6) {
+                                        onScan(val);
+                                        return; // Stop scanning
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    animationFrameId = requestAnimationFrame(tick);
+                };
+
+                startScan();
+
+                return () => {
+                    mounted = false;
+                    // Limpieza robusta usando la referencia
+                    if(streamRef.current) streamRef.current.getTracks().forEach(t => t.stop());
+                    cancelAnimationFrame(animationFrameId);
+                };
+            }, [onScan]);
+
+            return (
+                <div className="flex-1 bg-black relative flex items-center justify-center overflow-hidden">
+                    <video ref={videoRef} className="absolute inset-0 w-full h-full object-cover opacity-50" />
+                    <canvas ref={canvasRef} className="hidden" />
+                    <div className="w-64 h-64 border-2 border-white/50 rounded-xl relative z-10">
+                        <div className="scan-line"></div>
+                    </div>
+                    {error && <div className="absolute bottom-10 bg-red-600 text-white px-4 py-2 rounded">{error}</div>}
+                    <div className="absolute bottom-20 text-white/70 text-sm font-mono">Apuntando cámara...</div>
+                </div>
+            );
+        };
+
+        const ActiveRadio = ({ code, nickname, onExit }) => {
+            const [status, setStatus] = React.useState('CONNECTING');
+            const [role, setRole] = React.useState('');
+            const roleRef = React.useRef(''); 
+            
+            const [transmitting, setTransmitting] = React.useState(false);
+            const [remoteSpeaker, setRemoteSpeaker] = React.useState(null); 
+            const [localStream, setLocalStream] = React.useState(null);
+            const [errorMsg, setErrorMsg] = React.useState('');
+            
+            const peerRef = React.useRef(null);
+            const remoteAudioRef = React.useRef(null); 
+            const mixNodeRef = React.useRef(null);
+            
+            const dataPeersRef = React.useRef(new Map()); 
+            const hostDataConnRef = React.useRef(null); 
+            
+            const myIdBase = "radiolink-v5-channel-" + code;
+            const hostIdMain = myIdBase + "-HOST";
+            const hostIdBackup = myIdBase + "-HOST-BACKUP";
+
+            // Sincronizar role con roleRef
+            React.useEffect(() => { roleRef.current = role; }, [role]);
+
+            const broadcastData = (data, excludeId = null) => {
+                dataPeersRef.current.forEach((conn, id) => {
+                    if (id !== excludeId && conn.open) conn.send(data);
+                });
+            };
+
+            const sendDataToHost = (data) => {
+                if (hostDataConnRef.current && hostDataConnRef.current.open) hostDataConnRef.current.send(data);
+            };
+
+            const handleDataMessage = (data, senderConnId = null) => {
+                if (data.type === 'TX_START') {
+                    setRemoteSpeaker(data.name);
+                    if (peerRef.current && roleRef.current === 'HOST') broadcastData(data, senderConnId);
+                } else if (data.type === 'TX_END') {
+                    setRemoteSpeaker(null);
+                    if (peerRef.current && roleRef.current === 'HOST') broadcastData(data, senderConnId);
+                }
+            };
+
+            React.useEffect(() => {
+                let mounted = true;
+                let audioStream = null;
+                let retryTimeout = null;
+                
+                // Función principal de conexión que puede ser re-ejecutada
+                const connectNetwork = async () => {
+                    try {
+                        if (!window.Peer) throw new Error("PeerJS library not loaded");
+                        
+                        // Si ya tenemos stream local (de un intento previo), lo reusamos
+                        if (!audioStream) {
+                            try {
+                                audioStream = await navigator.mediaDevices.getUserMedia({ 
+                                    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } 
+                                });
+                                audioStream.getAudioTracks()[0].enabled = false;
+                            } catch(e) {
+                                throw new Error("Acceso a micrófono denegado");
+                            }
+                        }
+                        
+                        if(mounted) setLocalStream(audioStream);
+                        setStatus('CONNECTING');
+                        setErrorMsg('');
+
+                        // 1. Intenta ser HOST
+                        attemptBecomeHost(hostIdMain, audioStream, (success) => {
+                            if (!success) {
+                                // 2. Si no, verifica si el HOST está VIVO (Ghost check)
+                                checkHostAlive(hostIdMain, audioStream, (isAlive) => {
+                                    if (isAlive) {
+                                        // 3. Si está vivo, conecta como GUEST
+                                        connectAsGuest(audioStream, hostIdMain);
+                                    } else {
+                                        // 4. Si es un FANTASMA
+                                        attemptBecomeHost(hostIdBackup, audioStream, (successBackup) => {
+                                            if (successBackup) {
+                                                // Soy Base de Respaldo
+                                            } else {
+                                                connectAsGuest(audioStream, hostIdMain);
+                                            }
+                                        });
+                                    }
+                                });
+                            }
+                        });
+
+                    } catch(e) { 
+                        console.error(e);
+                        if(mounted) {
+                            setStatus('ERROR'); 
+                            setErrorMsg(e.message || "Error Micrófono/Red"); 
+                        }
+                    }
+                };
+
+                const attemptBecomeHost = (targetId, stream, callback) => {
+                    if (peerRef.current) { try { peerRef.current.destroy(); } catch(e){} peerRef.current = null; }
+                    
+                    try {
+                        const peer = new Peer(targetId, { debug: 0 });
+                        
+                        peer.on('open', (id) => {
+                            if(!mounted) return;
+                            setRole('HOST');
+                            setStatus('READY');
+                            peerRef.current = peer;
+                            setupHostMixer(stream);
+                            
+                            peer.on('call', (call) => {
+                                const outStream = mixNodeRef.current ? mixNodeRef.current.stream : stream;
+                                call.answer(outStream);
+                                call.on('stream', (guestStream) => {
+                                    const audio = new Audio(); audio.srcObject = guestStream; audio.play().catch(e=>{});
+                                    if(audioCtx && mixNodeRef.current) {
+                                        const guestSource = audioCtx.createMediaStreamSource(guestStream);
+                                        guestSource.connect(mixNodeRef.current);
+                                    }
+                                });
+                            });
+
+                            peer.on('connection', (conn) => {
+                                conn.on('open', () => dataPeersRef.current.set(conn.peer, conn));
+                                conn.on('data', (data) => handleDataMessage(data, conn.peer));
+                                conn.on('close', () => dataPeersRef.current.delete(conn.peer));
+                            });
+
+                            callback(true);
+                        });
+
+                        peer.on('error', (err) => {
+                            if (err.type === 'unavailable-id') {
+                                try { peer.destroy(); } catch(e){}
+                                callback(false);
+                            } else {
+                                if(!mounted) return;
+                                // Ignorar errores no críticos
+                                if(err.type !== 'peer-unavailable') {
+                                    console.warn("Host Error", err);
+                                }
+                            }
+                        });
+                    } catch(e) {
+                         callback(false);
+                    }
+                };
+
+                const setupHostMixer = (stream) => {
+                    if(audioCtx && audioCtx.state !== 'closed') {
+                        const mix = audioCtx.createMediaStreamDestination();
+                        mixNodeRef.current = mix;
+                        const mySource = audioCtx.createMediaStreamSource(stream);
+                        mySource.connect(mix);
+                    }
+                };
+
+                const checkHostAlive = (targetId, stream, callback) => {
+                    try {
+                        const tempPeer = new Peer(null, { debug: 0 });
+                        let answered = false;
+                        tempPeer.on('open', () => {
+                             const call = tempPeer.call(targetId, stream);
+                             const timer = setTimeout(() => {
+                                 if(!answered) {
+                                     try { call.close(); tempPeer.destroy(); } catch(e){} 
+                                     callback(false); // FANTASMA detectado
+                                 }
+                             }, 2500);
+                             call.on('stream', (s) => {
+                                 answered = true; 
+                                 clearTimeout(timer); 
+                                 try { call.close(); tempPeer.destroy(); } catch(e){} 
+                                 callback(true);
+                             });
+                             call.on('error', () => { 
+                                 if(!answered) { 
+                                     clearTimeout(timer); 
+                                     try { tempPeer.destroy(); } catch(e){} 
+                                     callback(false); 
+                                 } 
+                             });
+                        });
+                        tempPeer.on('error', () => { callback(false); });
+                    } catch(e) { callback(false); }
+                };
+
+                const handleDisconnect = () => {
+                    if(!mounted) return;
+                    console.log("Conexión perdida con la Base. Iniciando protocolo de sucesión...");
+                    setStatus('ERROR');
+                    setErrorMsg("REASIGNANDO BASE...");
+                    setRole('');
+                    
+                    if (peerRef.current) { try { peerRef.current.destroy(); } catch(e){} peerRef.current = null; }
+                    if (retryTimeout) clearTimeout(retryTimeout);
+
+                    // Espera aleatoria para evitar colisiones (Jitter)
+                    const randomDelay = 1000 + Math.random() * 2000;
+                    retryTimeout = setTimeout(() => {
+                        connectNetwork();
+                    }, randomDelay);
+                };
+
+                const connectAsGuest = (stream, preferredHostId) => {
+                    if (peerRef.current) { try { peerRef.current.destroy(); } catch(e){} peerRef.current = null; }
+                    
+                    try {
+                        const guestId = myIdBase + "-GUEST-" + Math.floor(Math.random() * 10000);
+                        const guestPeer = new Peer(guestId, { debug: 0 });
+                        
+                        guestPeer.on('open', () => {
+                            setRole('GUEST');
+                            setStatus('READY');
+                            peerRef.current = guestPeer;
+                            
+                            tryCall(guestPeer, stream, preferredHostId, () => {
+                                 if (preferredHostId === hostIdMain) {
+                                     tryCall(guestPeer, stream, hostIdBackup, () => {
+                                         handleDisconnect();
+                                     });
+                                 } else {
+                                     handleDisconnect();
+                                 }
+                            });
+                        });
+
+                        guestPeer.on('disconnected', () => { if(guestPeer && !guestPeer.destroyed) guestPeer.reconnect(); });
+                        guestPeer.on('error', (err) => { 
+                             if (err.type === 'peer-unavailable' || err.type === 'network') {
+                                 handleDisconnect();
+                             }
+                        });
+                    } catch(e) {
+                        handleDisconnect();
+                    }
+                };
+
+                const tryCall = (peer, stream, targetId, onFail) => {
+                    try {
+                        const call = peer.call(targetId, stream);
+                        let connected = false;
+                        
+                        if(call) {
+                            call.on('close', () => {
+                                console.log("La Base ha cerrado la llamada.");
+                                handleDisconnect();
+                            });
+
+                            call.on('stream', (s) => {
+                                connected = true;
+                                playStream(s);
+                                setStatus('READY'); setErrorMsg('');
+                                
+                                const conn = peer.connect(targetId, { metadata: { name: nickname } });
+                                conn.on('open', () => {
+                                    hostDataConnRef.current = conn;
+                                });
+                                conn.on('data', (data) => handleDataMessage(data));
+                                conn.on('close', () => {
+                                    handleDisconnect();
+                                });
+                            });
+                            setTimeout(() => { if(!connected) { try { call.close(); } catch(e){} onFail(); } }, 3000);
+                        } else {
+                            onFail();
+                        }
+                    } catch(e) {
+                        onFail();
+                    }
+                };
+
+                // Iniciar
+                connectNetwork();
+                
+                let wakeLock = null;
+                const requestWakeLock = async () => { try { if('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch(e){} };
+                requestWakeLock();
+                
+                return () => { 
+                    mounted = false; 
+                    if(retryTimeout) clearTimeout(retryTimeout);
+                    if(peerRef.current) { try { peerRef.current.destroy(); } catch(e){} }
+                    if(audioStream) audioStream.getTracks().forEach(t => t.stop()); 
+                    if(localStream) localStream.getTracks().forEach(t => t.stop());
+                    if(wakeLock) wakeLock.release(); 
+                };
+            }, [code]);
+
+            const playStream = (stream) => {
+                if (remoteAudioRef.current) {
+                    remoteAudioRef.current.srcObject = stream;
+                    remoteAudioRef.current.play().catch(e => console.log("Auto-play error", e));
+                }
+            };
+
+            const startTalk = (e) => {
+                e.preventDefault();
+                if(status !== 'READY' || !localStream) return;
+                
+                // CRÍTICO: Reanudar AudioContext si el navegador lo suspendió (común en iOS)
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+                
+                if (role === 'GUEST' && remoteAudioRef.current) {
+                    remoteAudioRef.current.muted = true;
+                }
+
+                localStream.getAudioTracks()[0].enabled = true;
+                setTransmitting(true);
+                Sound.play('talk');
+                if(navigator.vibrate) navigator.vibrate(50);
+
+                // ENVIAR SEÑAL DE DATOS
+                const msg = { type: 'TX_START', name: nickname || 'Operador' };
+                if (role === 'HOST') broadcastData(msg);
+                else sendDataToHost(msg);
+            };
+
+            const stopTalk = (e) => {
+                e.preventDefault();
+                if(!localStream) return;
+                
+                if (role === 'GUEST' && remoteAudioRef.current) {
+                    remoteAudioRef.current.muted = false;
+                }
+
+                localStream.getAudioTracks()[0].enabled = false;
+                setTransmitting(false);
+                Sound.play('end');
+
+                // ENVIAR FIN DE SEÑAL
+                const msg = { type: 'TX_END', name: nickname };
+                if (role === 'HOST') broadcastData(msg);
+                else sendDataToHost(msg);
+            };
+
+            const silentAudio = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+
+            return (
+                <div className="flex flex-col h-full theme-bg relative theme-text">
+                    <audio src={silentAudio} autoPlay loop className="hidden" />
+                    <audio ref={remoteAudioRef} autoPlay className="hidden" playsInline />
+
+                    <div className="flex items-center justify-between p-4 theme-panel shadow-md z-10">
+                        <button onClick={onExit} className="p-2 opacity-70 hover:opacity-100 rounded-full"><Icon name="x"/></button>
+                        <div className="flex flex-col items-center">
+                            <h1 className="font-mono text-2xl tracking-widest font-bold theme-accent">{code}</h1>
+                            <span className="text-[10px] opacity-60 uppercase">{role === 'HOST' ? 'BASE (MASTER)' : 'AGENTE'}</span>
+                        </div>
+                        <div className="w-10 flex justify-center">
+                            <span className="font-bold text-xs theme-accent border border-current px-2 py-1 rounded">{nickname || 'OPR'}</span>
+                        </div>
+                    </div>
+
+                    <div className="flex-1 flex flex-col items-center justify-center relative overflow-hidden">
+                        
+                        {/* INDICADOR DE ESTADO */}
+                        <div className="absolute top-6 flex items-center space-x-2 theme-panel px-4 py-2 rounded-full backdrop-blur-sm border theme-border z-20">
+                            <div className={`w-3 h-3 rounded-full ${status === 'READY' ? 'theme-accent-bg animate-pulse' : 'bg-red-500'}`}></div>
+                            <span className="text-xs font-bold opacity-80 theme-accent-text">
+                                {status === 'CONNECTING' && 'SINTONIZANDO...'}
+                                {status === 'READY' && (role === 'HOST' ? 'BASE ACTIVA' : 'CONECTADO')}
+                                {status === 'ERROR' && (errorMsg || 'ERROR')}
+                            </span>
+                        </div>
+
+                        {/* MENSAJE DE QUIÉN HABLA */}
+                        {remoteSpeaker && !transmitting && (
+                            <div className="absolute top-24 z-30 user-badge">
+                                <div className="px-6 py-3 rounded-xl bg-amber-500/20 border-2 border-amber-500 text-amber-500 font-bold text-lg tracking-widest shadow-[0_0_20px_rgba(245,158,11,0.4)] animate-pulse flex flex-col items-center">
+                                    <span className="text-[10px] uppercase mb-1">Recibiendo transmisión</span>
+                                    <span>{remoteSpeaker}</span>
+                                </div>
+                            </div>
+                        )}
+
+                        {status === 'ERROR' && (
+                            <div className="absolute z-20 bg-black/80 inset-0 flex flex-col items-center justify-center p-8 text-center">
+                                <p className="text-red-400 font-bold mb-4">{errorMsg || "Error de conexión"}</p>
+                                <button onClick={() => window.location.reload()} className="theme-accent-bg px-6 py-3 rounded-full font-bold text-white">Reintentar</button>
+                            </div>
+                        )}
+
+                        <div className="relative group select-none touch-none mt-12">
+                            {transmitting && (
+                                <>
+                                    <div className="absolute inset-0 rounded-full border-4 border-current theme-accent ring-anim" style={{animationDelay: '0s'}}></div>
+                                    <div className="absolute inset-0 rounded-full border-4 border-current theme-accent ring-anim" style={{animationDelay: '0.5s'}}></div>
+                                </>
+                            )}
+                            
+                            <button
+                                onMouseDown={startTalk} onMouseUp={stopTalk} onMouseLeave={stopTalk}
+                                onTouchStart={startTalk} onTouchEnd={stopTalk}
+                                onContextMenu={(e) => e.preventDefault()}
+                                disabled={status !== 'READY'}
+                                className={`w-72 h-72 rounded-full flex flex-col items-center justify-center transition-all duration-100 shadow-2xl border-8 outline-none select-none
+                                    ${transmitting 
+                                        ? 'theme-accent-bg border-current theme-accent scale-95 shadow-lg' 
+                                        : 'theme-panel border-current opacity-90 shadow-black'
+                                    }
+                                    ${status !== 'READY' ? 'opacity-50 grayscale cursor-not-allowed' : 'cursor-pointer'}
+                                `}
+                                style={{ borderColor: transmitting ? 'var(--accent-color)' : 'var(--panel-color)' }}
+                            >
+                                <Icon name={transmitting ? 'mic' : 'mic-off'} size={80} className={transmitting ? 'theme-accent-text' : 'theme-text opacity-50'} />
+                                <span className={`mt-4 text-sm font-black tracking-[0.2em] opacity-80 ${transmitting ? 'theme-accent-text' : ''}`}>
+                                    {transmitting ? 'TRANSMITIENDO' : 'PRESIONAR'}
+                                </span>
+                            </button>
+                        </div>
+
+                        <p className="mt-12 opacity-50 text-xs font-mono uppercase tracking-widest max-w-[200px] text-center">
+                            {role === 'HOST' 
+                                ? "MODO BASE: Retransmitiendo a todos" 
+                                : "Mantén para hablar. Suelta para oír."}
+                        </p>
+                    </div>
+                </div>
+            );
+        };
+
+        const RoomSetup = ({ mode, onStart, onBack, nickname, setNickname }) => {
+            const [code, setCode] = React.useState('');
+            const [scan, setScan] = React.useState(false);
+            const [saved, setSaved] = React.useState([]);
+
+            React.useEffect(() => {
+                let s = safeJsonParse(localStorage.getItem('saved_channels'), []);
+                if(!Array.isArray(s)) s = []; // Garantizar array
+                setSaved(s);
+                // Si es modo Rápido, generamos uno aleatorio y verificamos que NO esté en guardados
+                if(mode === 'QUICK') {
+                    generateSafeRandom(s);
+                }
+            }, [mode]);
+
+            // Generador seguro: Evita códigos que ya tienes guardados
+            const generateSafeRandom = (savedList) => {
+                let newCode;
+                let attempts = 0;
+                do {
+                    newCode = Math.floor(100000 + Math.random() * 900000).toString();
+                    attempts++;
+                } while (savedList.includes(newCode) && attempts < 10);
+                setCode(newCode);
+            };
+
+            const start = () => {
+                if(!nickname || nickname.trim().length === 0) return alert("Por favor ingresa un Callsign (Apodo).");
+                if(code.length !== 6) return alert("El código debe ser de 6 dígitos.");
+                
+                // GUARDAR APODO
+                localStorage.setItem('minigle-nickname', nickname);
+
+                if(mode === 'SAVED') {
+                    const currentSaved = safeJsonParse(localStorage.getItem('saved_channels'), []);
+                    const validSaved = Array.isArray(currentSaved) ? currentSaved : [];
+                    const newSaved = [code, ...validSaved.filter(c => c !== code)].slice(0, 20);
+                    setSaved(newSaved);
+                    localStorage.setItem('saved_channels', JSON.stringify(newSaved));
+                }
+                
+                onStart(code);
+            };
+
+            const del = (c) => {
+                const newSaved = saved.filter(x => x !== c);
+                setSaved(newSaved);
+                localStorage.setItem('saved_channels', JSON.stringify(newSaved));
+            };
+
+            if(scan) return (
+                <div className="fixed inset-0 bg-black z-50 flex flex-col">
+                    <div className="absolute top-0 w-full p-4 flex justify-between z-10 bg-gradient-to-b from-black/80">
+                        <span className="text-white font-bold">Escanear</span>
+                        <button onClick={()=>setScan(false)} className="p-2 bg-slate-800 rounded-full"><Icon name="x"/></button>
+                    </div>
+                    <Scanner onScan={(val) => { setCode(val); setScan(false); }} />
+                </div>
+            );
+
+            return (
+                <div className="flex flex-col h-full theme-bg p-6 theme-text overflow-y-auto">
+                    <div className="flex items-center mb-6">
+                        <button onClick={onBack} className="p-2 mr-4 theme-panel rounded-full"><Icon name="arrow-right" className="rotate-180"/></button>
+                        <h1 className="text-xl font-bold">{mode === 'QUICK' ? 'Conexión Rápida' : 'Canal Privado'}</h1>
+                    </div>
+
+                    <div className="glass p-6 rounded-3xl flex flex-col items-center space-y-6 theme-panel border theme-border shadow-lg">
+                        
+                        {/* INPUT APODO */}
+                        <div className="w-full">
+                            <label className="text-xs font-bold opacity-60 uppercase tracking-widest mb-2 block">Tu Callsign (Apodo)</label>
+                            <input 
+                                type="text" 
+                                value={nickname}
+                                onChange={e => setNickname(e.target.value.slice(0, 10))}
+                                placeholder="EJE: ALFA-1"
+                                className="w-full bg-black/20 text-center text-xl font-bold py-3 rounded-xl border-2 theme-border outline-none focus:border-current theme-accent uppercase"
+                                style={{color: 'var(--text-color)'}}
+                            />
+                        </div>
+
+                        <div className="w-full h-px bg-white/10"></div>
+
+                        <label className="text-xs font-bold opacity-60 uppercase tracking-widest">Frecuencia (Código)</label>
+                        <div className="w-full relative">
+                            <input 
+                                type="tel" 
+                                value={code}
+                                onChange={e => setCode(e.target.value.replace(/\D/g,'').slice(0,6))}
+                                placeholder="000000"
+                                className="w-full bg-transparent text-center text-4xl font-mono py-2 rounded-xl outline-none tracking-[0.3em] theme-accent"
+                                style={{color: 'var(--text-color)'}}
+                            />
+                        </div>
+                        
+                        <div className="flex w-full gap-2">
+                            <button onClick={()=>generateSafeRandom(saved)} className="flex-1 py-3 rounded-lg text-sm font-bold opacity-70 bg-black/20">Aleatorio</button>
+                            <button onClick={()=>setScan(true)} className="flex-1 py-3 rounded-lg text-sm font-bold opacity-70 bg-black/20 flex justify-center items-center gap-2"><Icon name="scan" size={16}/> Escanear</button>
+                        </div>
+                        
+                        {code.length === 6 && (
+                            <div className="p-2 bg-white rounded-lg">
+                                <QRCodeView value={code} />
+                            </div>
+                        )}
+                        
+                        <button onClick={start} disabled={code.length !== 6 || !nickname} className="w-full theme-accent-bg py-4 rounded-xl font-bold theme-accent-text shadow-lg btn-press disabled:opacity-50 disabled:cursor-not-allowed">
+                            {mode === 'SAVED' ? 'GUARDAR Y ENTRAR' : 'INICIAR RADIO'}
+                        </button>
+                    </div>
+
+                    {mode === 'SAVED' && saved.length > 0 && (
+                        <div className="mt-8 pb-8">
+                            <h3 className="opacity-50 text-xs font-bold uppercase mb-2 ml-2">Guardados Recientemente</h3>
+                            <div className="space-y-2">
+                                {saved.map(c => (
+                                    <div key={c} onClick={()=>{ setCode(c); }} className="theme-panel p-4 rounded-xl flex justify-between items-center cursor-pointer active:opacity-80 border theme-border">
+                                        <span className="font-mono text-xl tracking-widest">{c}</span>
+                                        <button onClick={(e)=>{e.stopPropagation(); del(c);}} className="opacity-50 hover:text-red-400"><Icon name="trash" size={20}/></button>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        const SettingsView = ({ theme, setTheme, onBack }) => {
+            const [custom, setCustom] = React.useState(theme);
+
+            const applyCustom = (key, val) => {
+                const newTheme = { ...custom, name: 'Personalizado', [key]: val };
+                setCustom(newTheme);
+                setTheme(newTheme);
+            };
+
+            return (
+                 <div className="flex flex-col h-full theme-bg p-6 theme-text overflow-y-auto">
+                    <div className="flex items-center mb-8">
+                        <button onClick={onBack} className="p-2 mr-4 theme-panel rounded-full"><Icon name="arrow-right" className="rotate-180"/></button>
+                        <h1 className="text-xl font-bold">Personalización</h1>
+                    </div>
+
+                    <div className="mb-8">
+                        <h3 className="opacity-50 text-xs font-bold uppercase mb-4 ml-2">Temas Predefinidos</h3>
+                        <div className="grid grid-cols-2 gap-3">
+                            {Object.entries(THEMES).map(([key, t]) => (
+                                <button key={key} onClick={() => { setCustom(t); setTheme(t); }} className="p-4 rounded-xl border-2 flex flex-col items-center gap-2 transition-all" style={{ backgroundColor: t.panel, borderColor: theme.name === t.name ? t.accent : 'transparent' }}>
+                                    <div className="w-8 h-8 rounded-full shadow-lg" style={{ backgroundColor: t.accent }}></div>
+                                    <span className="text-xs font-bold" style={{ color: t.text }}>{t.name}</span>
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    <div className="mb-8 theme-panel p-6 rounded-3xl border theme-border">
+                        <h3 className="opacity-50 text-xs font-bold uppercase mb-4">Ajustes Manuales</h3>
+                        <div className="space-y-4">
+                            <div className="flex justify-between items-center">
+                                <span className="font-bold text-sm">Color de Fondo</span>
+                                <input type="color" value={custom.bg} onChange={(e) => applyCustom('bg', e.target.value)} />
+                            </div>
+                            <div className="flex justify-between items-center">
+                                <span className="font-bold text-sm">Color de Panel</span>
+                                <input type="color" value={custom.panel} onChange={(e) => applyCustom('panel', e.target.value)} />
+                            </div>
+                            <div className="flex justify-between items-center">
+                                <span className="font-bold text-sm">Color de Acento</span>
+                                <input type="color" value={custom.accent} onChange={(e) => applyCustom('accent', e.target.value)} />
+                            </div>
+                            <div className="flex justify-between items-center">
+                                <span className="font-bold text-sm">Color de Texto</span>
+                                <input type="color" value={custom.text} onChange={(e) => applyCustom('text', e.target.value)} />
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const App = () => {
+            const [view, setView] = React.useState('HOME');
+            const [mode, setMode] = React.useState('');
+            const [code, setCode] = React.useState('');
+            // ESTADO DE APODO (Nickname)
+            const [nickname, setNickname] = React.useState(() => localStorage.getItem('minigle-nickname') || '');
+            
+            const [theme, setTheme] = React.useState(() => {
+                return safeJsonParse(localStorage.getItem('minigle-theme'), THEMES.default);
+            });
+
+            React.useEffect(() => {
+                const r = document.documentElement.style;
+                r.setProperty('--bg-color', theme.bg);
+                r.setProperty('--panel-color', theme.panel);
+                r.setProperty('--accent-color', theme.accent);
+                r.setProperty('--text-color', theme.text);
+                
+                // CALCULAR CONTRASTE AUTOMÁTICO
+                const contrast = getContrastColor(theme.accent);
+                r.setProperty('--accent-text-color', contrast);
+
+                localStorage.setItem('minigle-theme', JSON.stringify(theme));
+            }, [theme]);
+
+            if(view === 'RADIO') return <ActiveRadio code={code} nickname={nickname} onExit={()=>setView('HOME')} />;
+            
+            if(view === 'SETUP') return <RoomSetup mode={mode} nickname={nickname} setNickname={setNickname} onStart={(c) => { setCode(c); setView('RADIO'); }} onBack={()=>setView('HOME')} />;
+            
+            if(view === 'SETTINGS') return <SettingsView theme={theme} setTheme={setTheme} onBack={() => setView('HOME')} />;
+
+            return (
+                <div className="h-full flex flex-col p-6 theme-bg relative overflow-hidden theme-text transition-colors duration-500">
+                    <div className="absolute top-4 right-4 z-20">
+                         <button onClick={() => setView('SETTINGS')} className="p-3 theme-panel rounded-full shadow-lg active:scale-95 transition-transform"><Icon name="settings" size={20}/></button>
+                    </div>
+
+                    <div className="flex-1 flex flex-col items-center justify-center z-10">
+                        <div className="theme-panel p-8 rounded-[3rem] shadow-2xl border-4 theme-border mb-8 relative">
+                            <div className="absolute top-0 right-0 -mr-2 -mt-2 w-5 h-5 theme-accent-bg rounded-full animate-ping"></div>
+                            <Icon name="radio-real" size={80} className="theme-accent" />
+                        </div>
+                        
+                        <h1 className="text-3xl font-black theme-text tracking-tighter mb-2 text-center leading-none">WALKIE TALKIE<br/><span className="text-xl font-mono font-normal opacity-70">minigle</span></h1>
+                        <p className="opacity-50 text-[10px] font-mono tracking-[0.4em] uppercase mb-12">Secure PTT Network</p>
+
+                        <div className="w-full space-y-4 max-w-sm">
+                            <button onClick={() => { setMode('QUICK'); setView('SETUP'); }} className="w-full theme-panel border theme-border p-1 rounded-2xl active:scale-95 transition-transform shadow-lg group">
+                                <div className="p-5 flex items-center justify-between">
+                                    <div className="text-left">
+                                        <div className="theme-accent text-[10px] font-bold uppercase tracking-wider">Uso Instantáneo</div>
+                                        <div className="text-xl font-bold">Modo Rápido</div>
+                                    </div>
+                                    <div className="theme-bg p-2 rounded-full opacity-80"><Icon name="arrow-right" /></div>
+                                </div>
+                            </button>
+
+                            <button onClick={() => { setMode('SAVED'); setView('SETUP'); }} className="w-full theme-panel border theme-border p-1 rounded-2xl active:scale-95 transition-transform shadow-lg group">
+                                <div className="p-5 flex items-center justify-between">
+                                    <div className="text-left">
+                                        <div className="theme-accent text-[10px] font-bold uppercase tracking-wider">Persistente</div>
+                                        <div className="text-xl font-bold">Canales Guardados</div>
+                                    </div>
+                                    <div className="theme-bg p-2 rounded-full opacity-80"><Icon name="users" /></div>
+                                </div>
+                            </button>
+                        </div>
+                    </div>
+                    <div className="text-center text-[10px] opacity-40 font-mono z-10 flex flex-col items-center">
+                        <span>minigle labs v6.2</span>
+                        <span className="font-bold theme-accent mt-1">Made by: Mc Wolf</span>
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<ErrorBoundary><App /></ErrorBoundary>);
+    </script>
+<script type="module" src="/index.tsx"></script>
+</body>
+</html>
